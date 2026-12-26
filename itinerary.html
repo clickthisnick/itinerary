@@ -1,8 +1,13 @@
 <!doctype html>
 <html lang="en-US">
   <head>
-    <!-- Needed for mobile to function (somewhat) -->
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'"
+    />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="manifest" href="manifest.webmanifest" />
     <link
       rel="stylesheet"
       type="text/css"
@@ -10,7 +15,7 @@
     />
     <script type="module" src="itinerary.js"></script>
   </head>
-  <body onload="startTime()">
+  <body>
     <br />
     <table>
       <thead>
@@ -30,12 +35,10 @@
             <input type="text" id="eventTime" class="col-xs-6 form-control" />
           </td>
           <td id="addAction">
-            <!-- prettier-ignore -->
-            <button id="addEventButton" class="btn btn-success" type="button" onclick="addRow()">Add Event</button>
+            <button id="addEventButton" class="btn btn-success" type="button">Add Event</button>
           </td>
           <td id="changeAction">
-            <!-- prettier-ignore -->
-            <button id="changeActionButton" class="btn btn-success" type="button" onclick="changeAction()">remove</button>
+            <button id="changeActionButton" class="btn btn-success" type="button">remove</button>
           </td>
         </tr>
       </tbody>

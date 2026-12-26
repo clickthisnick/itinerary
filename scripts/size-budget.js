@@ -7,6 +7,8 @@ const shipped = [
   "itinerary.html",
   "itinerary.js",
   "assets/ceruleanBootswatch.min.css",
+  "sw.js",
+  "manifest.webmanifest",
 ];
 
 const total = shipped.reduce((sum, path) => sum + statSync(path).size, 0);

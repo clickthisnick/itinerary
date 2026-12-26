@@ -1,7 +1,7 @@
 // @ts-check
 /**
- * Itinerary page logic. The HTML calls addRow, changeAction, implementAction,
- * and startTime. Those names stay on purpose.
+ * Itinerary page logic. boot() wires buttons with addEventListener so a
+ * Content-Security-Policy with no 'unsafe-inline' scripts can run the page.
  */
 
 /**
@@ -14,13 +14,18 @@
  *   taskNames: string[],
  *   action: RowAction,
  * }} ItineraryState
+ * @typedef {any} ElementLike
  * @typedef {{
- *   value?: string,
- *   innerText: string,
- *   innerHTML: string,
- * }} Field
- * @typedef {{ getElementById: (id: string) => Field }} ItineraryDocument
+ *   getElementById: (id: string) => ElementLike,
+ *   createElement: (tag: string) => ElementLike,
+ * }} ItineraryDocument
+ * @typedef {{
+ *   getItem: (key: string) => string | null,
+ *   setItem: (key: string, value: string) => void,
+ * }} StorageLike
  */
+
+export const STORAGE_KEY = "itinerary";
 
 /** @returns {ItineraryState} */
 export function createState() {
@@ -92,21 +97,147 @@ export function parseMainEventTime(text, notify) {
 }
 
 /**
+ * @returns {StorageLike | undefined}
+ */
+export function pageStorage() {
+  try {
+    return globalThis.localStorage;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * @param {unknown} value
+ * @returns {value is Record<string, unknown>}
+ */
+function isRecord(value) {
+  return typeof value === "object" && value !== null;
+}
+
+/**
+ * @param {ItineraryState} state
+ * @param {StorageLike | undefined} [storage]
+ */
+export function saveState(state, storage = pageStorage()) {
+  if (!storage) {
+    return;
+  }
+  try {
+    storage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        mainEventName: state.mainEventName,
+        mainEventTime:
+          state.mainEventTime === "" ? "" : state.mainEventTime.toISOString(),
+        taskNames: state.taskNames,
+        taskMinutes: state.taskMinutes,
+      }),
+    );
+  } catch {
+    // Private mode, blocked storage, or a full quota should not break the page.
+  }
+}
+
+/**
+ * @param {StorageLike | undefined} [storage]
+ * @returns {ItineraryState}
+ */
+export function loadState(storage = pageStorage()) {
+  const state = createState();
+  if (!storage) {
+    return state;
+  }
+  try {
+    const raw = storage.getItem(STORAGE_KEY);
+    if (!raw) {
+      return state;
+    }
+    const data = JSON.parse(raw);
+    if (!isRecord(data)) {
+      return state;
+    }
+    if (typeof data.mainEventName !== "string" || data.mainEventName === "") {
+      return state;
+    }
+    if (typeof data.mainEventTime !== "string" || data.mainEventTime === "") {
+      return state;
+    }
+    const restored = new Date(data.mainEventTime);
+    if (Number.isNaN(restored.getTime())) {
+      return state;
+    }
+    if (!Array.isArray(data.taskNames) || !Array.isArray(data.taskMinutes)) {
+      return state;
+    }
+    if (data.taskNames.length !== data.taskMinutes.length) {
+      return state;
+    }
+    /** @type {string[]} */
+    const names = [];
+    /** @type {number[]} */
+    const minutes = [];
+    for (let index = 0; index < data.taskNames.length; index += 1) {
+      const name = data.taskNames[index];
+      const duration = data.taskMinutes[index];
+      if (typeof name !== "string" || typeof duration !== "number") {
+        return state;
+      }
+      names.push(name);
+      minutes.push(duration);
+    }
+    state.mainEventName = data.mainEventName;
+    state.mainEventTime = restored;
+    state.taskNames = names;
+    state.taskMinutes = minutes;
+    return state;
+  } catch {
+    return createState();
+  }
+}
+
+/**
+ * @param {ItineraryDocument} doc
+ * @param {string} tag
+ * @param {string} [text]
+ * @returns {ElementLike}
+ */
+function element(doc, tag, text) {
+  const node = doc.createElement(tag);
+  if (text !== undefined) {
+    node.textContent = text;
+  }
+  return node;
+}
+
+/**
+ * @param {ItineraryDocument} doc
  * @param {string} name
  * @param {Date} dateTime
  * @param {number} index
  * @param {RowAction} action
  * @param {boolean} isMain
- * @returns {string}
+ * @returns {ElementLike}
  */
-export function renderRow(name, dateTime, index, action, isMain) {
+export function createRow(doc, name, dateTime, index, action, isMain) {
   const visibility = isMain && action !== "remove" ? "hidden" : "visible";
-  return (
-    `<tr><td><h2>${name}</h2></td>` +
-    `<td><h2>${dateTime.toLocaleTimeString()}</h2></td>` +
-    `<td><button id="row${index}" class="btn btn-danger" type="button" style="visibility: ${visibility};" ` +
-    `onclick="implementAction(${index})">${action}</button></td></tr>`
-  );
+  const row = element(doc, "tr");
+  const nameCell = element(doc, "td");
+  nameCell.appendChild(element(doc, "h2", name));
+  const timeCell = element(doc, "td");
+  timeCell.appendChild(element(doc, "h2", dateTime.toLocaleTimeString()));
+  const actionCell = element(doc, "td");
+  const button = element(doc, "button", action);
+  button.id = "row" + index;
+  button.className = "btn btn-danger";
+  button.type = "button";
+  button.style.visibility = visibility;
+  button.setAttribute("data-index", String(index));
+  actionCell.appendChild(button);
+  row.appendChild(nameCell);
+  row.appendChild(timeCell);
+  row.appendChild(actionCell);
+  return row;
 }
 
 /**
@@ -114,38 +245,34 @@ export function renderRow(name, dateTime, index, action, isMain) {
  * by the sum of durations up to and including that row.
  * With no main event, this returns undefined. The page writes that as the text "undefined".
  * @param {ItineraryState} state
- * @returns {string | undefined}
+ * @returns {{ name: string, dateTime: Date, index: number, isMain: boolean }[] | undefined}
  */
-export function scheduleHtml(state) {
+export function scheduleRows(state) {
   if (state.mainEventTime === "") {
     return undefined;
   }
 
   const mainEventTime = state.mainEventTime;
-  let html = "";
+  /** @type {{ name: string, dateTime: Date, index: number, isMain: boolean }[]} */
+  const rows = [];
   let minutesToSubtract = 0;
   for (let index = 0; index < state.taskNames.length; index += 1) {
     minutesToSubtract += state.taskMinutes[index];
-    const taskDateTime = new Date(
-      mainEventTime.getTime() - 1000 * minutesToSubtract * 60,
-    );
-    html += renderRow(
-      state.taskNames[index],
-      taskDateTime,
+    rows.push({
+      name: state.taskNames[index],
+      dateTime: new Date(mainEventTime.getTime() - 1000 * minutesToSubtract * 60),
       index,
-      state.action,
-      false,
-    );
+      isMain: false,
+    });
   }
 
-  html += renderRow(
-    state.mainEventName,
-    mainEventTime,
-    state.taskNames.length + 100,
-    state.action,
-    true,
-  );
-  return html;
+  rows.push({
+    name: state.mainEventName,
+    dateTime: mainEventTime,
+    index: state.taskNames.length + 100,
+    isMain: true,
+  });
+  return rows;
 }
 
 /** @param {RowAction} action @returns {RowAction} */
@@ -233,6 +360,28 @@ export function addEntry(state, name, timeText, notify) {
   return true;
 }
 
+/**
+ * @param {ElementLike} table
+ * @returns {ElementLike[]}
+ */
+export function rowButtons(table) {
+  /** @type {ElementLike[]} */
+  const buttons = [];
+  /**
+   * @param {ElementLike} node
+   */
+  const walk = (node) => {
+    if (node.getAttribute("data-index") !== null) {
+      buttons.push(node);
+    }
+    for (const child of node.children) {
+      walk(child);
+    }
+  };
+  walk(table);
+  return buttons;
+}
+
 /** @param {ItineraryDocument} doc @param {ItineraryState} state */
 export function paint(doc, state) {
   const addingEvent = state.mainEventName === "";
@@ -244,19 +393,31 @@ export function paint(doc, state) {
     : "How long will it take (min)?";
   doc.getElementById("changeActionButton").innerText = state.action;
 
-  const rows = scheduleHtml(state);
+  const table = doc.getElementById("timeTable");
+  const rows = scheduleRows(state);
   // A missing main event used to assign innerHTML the value undefined, which
   // the browser shows as the word "undefined". Keep that result.
-  doc.getElementById("timeTable").innerHTML =
-    rows === undefined ? "undefined" : rows;
+  if (rows === undefined) {
+    table.replaceChildren();
+    table.textContent = "undefined";
+    return;
+  }
+
+  table.replaceChildren();
+  for (const row of rows) {
+    table.appendChild(
+      createRow(doc, row.name, row.dateTime, row.index, state.action, row.isMain),
+    );
+  }
 }
 
 /**
  * @param {ItineraryDocument} doc
  * @param {ItineraryState} state
  * @param {(message: string) => void} notify
+ * @param {StorageLike | undefined} [storage]
  */
-export function addRow(doc, state, notify) {
+export function addRow(doc, state, notify, storage) {
   const nameInput = doc.getElementById("eventName");
   const timeInput = doc.getElementById("eventTime");
   const added = addEntry(
@@ -271,9 +432,13 @@ export function addRow(doc, state, notify) {
   nameInput.value = "";
   timeInput.value = "";
   paint(doc, state);
+  saveState(state, storage);
 }
 
-/** @param {ItineraryDocument} doc @param {ItineraryState} state */
+/**
+ * @param {ItineraryDocument} doc
+ * @param {ItineraryState} state
+ */
 export function changeAction(doc, state) {
   state.action = nextAction(state.action);
   paint(doc, state);
@@ -283,12 +448,14 @@ export function changeAction(doc, state) {
  * @param {ItineraryDocument} doc
  * @param {ItineraryState} state
  * @param {number} index
+ * @param {StorageLike | undefined} [storage]
  */
-export function implementAction(doc, state, index) {
+export function implementAction(doc, state, index, storage) {
   if (!applyAction(state, index)) {
     return;
   }
   paint(doc, state);
+  saveState(state, storage);
 }
 
 /**
@@ -298,18 +465,53 @@ export function implementAction(doc, state, index) {
  */
 export function startTime(doc, now, schedule) {
   const tick = () => {
-    doc.getElementById("time").innerHTML = formatClock(now());
+    doc.getElementById("time").textContent = formatClock(now());
     schedule(tick, 500);
   };
   tick();
 }
 
 /**
- * Wire the page. Does nothing where there is no document, so tests can import this file.
- * @param {{ getElementById: (id: string) => unknown } | undefined} [doc]
- * @param {(message: string) => void} [notify]
+ * @param {{ serviceWorker?: { register: (url: string) => unknown } } | undefined} [nav]
  */
-export function boot(doc, notify) {
+export function registerWorker(nav = globalThis.navigator) {
+  try {
+    const worker = nav?.serviceWorker;
+    if (worker && typeof worker.register === "function") {
+      worker.register("sw.js");
+    }
+  } catch {
+    // The page still works when a worker cannot be registered.
+  }
+}
+
+/**
+ * @param {ElementLike | null} target
+ * @returns {number | undefined}
+ */
+export function actionIndex(target) {
+  if (!target || typeof target.closest !== "function") {
+    return undefined;
+  }
+  const button = target.closest("[data-index]");
+  if (!button) {
+    return undefined;
+  }
+  const raw = button.getAttribute("data-index");
+  if (raw === null) {
+    return undefined;
+  }
+  const index = Number(raw);
+  return Number.isInteger(index) ? index : undefined;
+}
+
+/**
+ * Wire the page. Does nothing where there is no document, so tests can import this file.
+ * @param {{ getElementById: (id: string) => unknown, createElement?: (tag: string) => unknown } | undefined} [doc]
+ * @param {(message: string) => void} [notify]
+ * @param {StorageLike | undefined} [storage]
+ */
+export function boot(doc, notify, storage) {
   const pageDoc = /** @type {ItineraryDocument | undefined} */ (
     doc !== undefined ? doc : globalThis.document
   );
@@ -318,20 +520,37 @@ export function boot(doc, notify) {
   }
 
   const report = notify ?? globalThis.alert;
-  const state = createState();
-  const page = /** @type {Record<string, unknown>} */ (globalThis);
-  page.addRow = () => addRow(pageDoc, state, report);
-  page.changeAction = () => changeAction(pageDoc, state);
-  page.implementAction = (/** @type {number} */ index) =>
-    implementAction(pageDoc, state, index);
-  page.startTime = () =>
-    startTime(
-      pageDoc,
-      () => new Date(),
-      (callback, delay) => {
-        setTimeout(callback, delay);
-      },
-    );
+  const store = storage ?? pageStorage();
+  const state = loadState(store);
+  if (state.mainEventName !== "") {
+    paint(pageDoc, state);
+  }
+
+  pageDoc.getElementById("addEventButton").addEventListener("click", () => {
+    addRow(pageDoc, state, report, store);
+  });
+  pageDoc.getElementById("changeActionButton").addEventListener("click", () => {
+    changeAction(pageDoc, state);
+  });
+  pageDoc.getElementById("timeTable").addEventListener(
+    "click",
+    (/** @type {{ target: ElementLike | null }} */ event) => {
+    const index = actionIndex(event.target);
+    if (index === undefined) {
+      return;
+    }
+    implementAction(pageDoc, state, index, store);
+    },
+  );
+
+  startTime(
+    pageDoc,
+    () => new Date(),
+    (callback, delay) => {
+      setTimeout(callback, delay);
+    },
+  );
+  registerWorker();
 }
 
 boot();
