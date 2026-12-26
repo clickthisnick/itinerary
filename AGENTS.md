@@ -10,15 +10,13 @@ Run:
 npm run check
 ```
 
-That is the only check CI runs. It checks formatting, ESLint, `tsc --noEmit`, HTML, CSS, spelling, the workflow files, tests with the coverage floor, the size budget, and links.
+That is the only check CI runs. It checks ESLint, `tsc --noEmit`, spelling, the workflow files, tests with the coverage floor, and the size budget.
 
-The pre-commit hook runs the fast subset:
+The fast subset skips actionlint:
 
 ```bash
 npm run check:fast
 ```
-
-`check:fast` skips the link check and actionlint.
 
 ## Rules
 
@@ -37,11 +35,6 @@ Dev-only. None of them are sent to the browser.
 - `typescript` checks JSDoc with `tsc --noEmit` and emits nothing.
 - `@types/node` types the Node scripts and tests for that check.
 - `eslint`, `@eslint/js`, and `globals` lint JS.
-- `prettier` formats.
-- `html-validate` checks the HTML pages.
-- `stylelint` and `stylelint-config-standard` check CSS.
-- `linkinator` checks links in the HTML pages.
-- `lefthook` runs `npm run check:fast` before a commit.
 - `codespell` (pip, `requirements-dev.txt`) spells. The npm package named codespell is a different project.
 - actionlint `1.7.12` is downloaded by `scripts/actionlint.js` from the official release. There is no maintained npm CLI.
 
@@ -49,7 +42,7 @@ Dev-only. None of them are sent to the browser.
 
 `.github/workflows/ci.yml` runs on push and pull_request. The job has `contents: read`, installs Node 24, runs `npm ci`, then `npm run check`.
 
-`lefthook.yml` is the pre-commit hook. `npm install` installs it through the `prepare` script. If git uses a custom `core.hooksPath`, the installer writes the hook there. Dependabot groups npm, pip, and GitHub Actions updates weekly.
+Dependabot groups npm, pip, and GitHub Actions version updates and security updates. npm updates run monthly; pip and GitHub Actions updates run weekly.
 
 The coverage floor is the `--test-coverage-*` flags on `test:ci` in `package.json`. The size budget is `maxBytes` in `size-budget.json`.
 
