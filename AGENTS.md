@@ -40,7 +40,7 @@ Dev-only. None of them are sent to the browser.
 
 ## CI
 
-`.github/workflows/ci.yml` runs on push and pull_request. The job has `contents: read`, installs Node 24, runs `npm ci`, then `npm run check`.
+`.github/workflows/ci.yml` runs on push and pull_request. The job has `contents: read`, installs Node 26, runs `npm ci`, then `npm run check`.
 
 Dependabot groups npm, pip, and GitHub Actions version updates and security updates. npm updates run monthly; pip and GitHub Actions updates run weekly.
 
