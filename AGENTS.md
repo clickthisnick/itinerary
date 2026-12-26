@@ -1,6 +1,6 @@
 # Agent notes
 
-Static itinerary page. Browsers run `itinerary.html`, `itinerary.js`, and `assets/ceruleanBootswatch.min.css` directly. There is no build and no `dist/`.
+Static itinerary page. Browsers run `itinerary.html`, `itinerary.js`, `sw.js`, `manifest.webmanifest`, and `assets/ceruleanBootswatch.min.css` directly. There is no build and no `dist/`.
 
 ## Before you finish
 
@@ -26,7 +26,7 @@ npm run check:fast
 - Every bug fix gets a test.
 - Never lower the coverage floor or the size budget.
 - Don't make visible UI changes unless asked.
-- Keep existing URLs working: `index.html`, `itinerary.html`, `itinerary.js`, `assets/ceruleanBootswatch.min.css`, and the README link on the index page.
+- Keep existing URLs working: `index.html`, `itinerary.html`, `itinerary.js`, and `assets/ceruleanBootswatch.min.css`. `index.html` redirects to `itinerary.html`.
 
 ## Why these tools are here
 
@@ -40,7 +40,7 @@ Dev-only. None of them are sent to the browser.
 
 ## CI
 
-`.github/workflows/ci.yml` runs on push and pull_request. The job has `contents: read`, installs Node 24, runs `npm ci`, then `npm run check`.
+`.github/workflows/ci.yml` runs on push and pull_request. The job has `contents: read`, installs the Node version in `.node-version`, runs `npm ci`, then `npm run check`. Actions are pinned to commit SHAs, checkout does not persist credentials, and the workflow cancels superseded runs.
 
 Dependabot groups npm, pip, and GitHub Actions version updates and security updates. npm updates run monthly; pip and GitHub Actions updates run weekly.
 
